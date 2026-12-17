@@ -4,7 +4,7 @@ pragma solidity 0.8.26;
 import {Roles} from "./Roles.sol";
 import {SanctionsList} from "./interfaces/SanctionsList.sol";
 import {AccessableLib} from "./libraries/AccessableLib.sol";
-import {AccessMode} from "./primitives/Enums.sol";
+import {AccessMode, TransferMode} from "./primitives/Enums.sol";
 
 abstract contract Accessable is Roles {
     /// @custom:storage-location erc7201:hopper.storage.Whitelistable
@@ -12,7 +12,7 @@ abstract contract Accessable is Roles {
     /// @param accessMode The current access mode (whitelist or blacklist).
     /// @param isBlacklisted The mapping of blacklisted addresses.
     /// @param externalSanctionList The external sanctions list.
-    /// @param transferRestricted Whether transfers check every party in whitelist mode, as in blacklist mode.
+    /// @param transferMode Who can transfer shares.
     struct AccessableStorage {
         mapping(address => bool) isWhitelisted;
         // in v0.6.0, we replace the bool isActivated with a enum AccessMode
@@ -21,8 +21,8 @@ abstract contract Accessable is Roles {
         // added in v0.6.0
         mapping(address => bool) isBlacklisted;
         SanctionsList externalSanctionList;
-        // added in v1.0.0, packed after externalSanctionList and false on upgrade
-        bool transferRestricted;
+        // added in v1.0.0, packed after externalSanctionList and Unrestricted on upgrade
+        TransferMode transferMode;
     }
 
     /// @dev Initializes the whitelist.
@@ -42,12 +42,12 @@ abstract contract Accessable is Roles {
         AccessableLib.switchAccessMode(newMode);
     }
 
-    /// @notice Switches the transfer restriction: when on, transfers require every party to be allowed.
-    /// @param enabled The new state.
-    function setTransferRestriction(
-        bool enabled
+    /// @notice Sets who can transfer shares.
+    /// @param newMode The new transfer mode.
+    function setTransferMode(
+        TransferMode newMode
     ) external onlyOwner {
-        AccessableLib.setTransferRestriction(enabled);
+        AccessableLib.setTransferMode(newMode);
     }
 
     /// @notice Checks if an account is whitelisted or blacklisted

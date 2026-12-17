@@ -174,6 +174,9 @@ error SuperOperatorUpdateLocked();
 /// @param _address The address that is not allowed to do the operation.
 error AddressNotAllowed(address _address);
 
+/// @notice Indicates that the transfer mode forbids this share movement.
+error TransfersDisabled();
+
 // ********************* GUARDRAILS ********************* //
 
 /// @notice Indicates that the new total assets value is not compliant with the guardrails.

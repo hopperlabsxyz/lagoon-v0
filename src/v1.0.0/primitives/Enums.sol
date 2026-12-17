@@ -37,6 +37,16 @@ enum AccessMode {
     Whitelist
 }
 
+/// @notice Who can transfer shares
+enum TransferMode {
+    /// @notice No extra limit: parties are only checked in blacklist mode
+    Unrestricted,
+    /// @notice Every party of a transfer must be allowed
+    AllowedOnly,
+    /// @notice No transfer, except by the super operator
+    Disabled
+}
+
 // ********************* ERC7540 ********************* //
 
 /// @notice Controls which synchronous operations are enabled on the vault

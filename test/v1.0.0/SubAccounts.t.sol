@@ -10,7 +10,7 @@ import {IERC4626} from "@openzeppelin/contracts/interfaces/IERC4626.sol";
 import {IERC20Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SanctionsList} from "@src/v1.0.0/interfaces/SanctionsList.sol";
-import {AccessMode, SettleMode} from "@src/v1.0.0/primitives/Enums.sol";
+import {AccessMode, SettleMode, TransferMode} from "@src/v1.0.0/primitives/Enums.sol";
 
 contract TestSubAccounts is BaseTest {
     // account 0 of the test prefix: 0xbeef followed by zeros
@@ -370,6 +370,12 @@ contract TestSubAccounts is BaseTest {
     ) internal pure returns (address[] memory l) {
         l = new address[](1);
         l[0] = a;
+    }
+
+    function test_transfersDisabled_sharesOnSubAccountStillBroughtBack() public {
+        vm.prank(vault.owner());
+        vault.setTransferMode(TransferMode.Disabled);
+        test_sharesOnSubAccount_broughtBackWithoutAllowance();
     }
 
     function test_claimOnBehalf_revertsOnSubAccount() public {

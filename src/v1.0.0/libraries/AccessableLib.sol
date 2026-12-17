@@ -3,12 +3,13 @@ pragma solidity 0.8.26;
 
 import {Accessable} from "../Accessable.sol";
 import {SanctionsList} from "../interfaces/SanctionsList.sol";
-import {AccessMode} from "../primitives/Enums.sol";
+import {AccessMode, TransferMode} from "../primitives/Enums.sol";
+import {AddressNotAllowed, TransfersDisabled} from "../primitives/Errors.sol";
 import {
     AccessModeUpdated,
     BlacklistUpdated,
     ExternalSanctionsListUpdated,
-    TransferRestrictionUpdated,
+    TransferModeUpdated,
     WhitelistUpdated
 } from "../primitives/Events.sol";
 import {RolesLib} from "./RolesLib.sol";
@@ -144,20 +145,37 @@ library AccessableLib {
         $.externalSanctionList = externalSanctionList;
     }
 
-    /// @notice Switches the transfer restriction on or off
-    /// @param enabled The new state
-    function setTransferRestriction(
-        bool enabled
+    /// @notice Sets the transfer mode
+    /// @param newMode The new transfer mode
+    function setTransferMode(
+        TransferMode newMode
     ) public {
-        _getAccessableStorage().transferRestricted = enabled;
-        emit TransferRestrictionUpdated(enabled);
+        _getAccessableStorage().transferMode = newMode;
+        emit TransferModeUpdated(newMode);
     }
 
-    /// @notice Returns true if transfers must check every party: in blacklist mode, or with the transfer restriction
-    /// @return True if transfers are checked
-    function isTransferChecked() internal view returns (bool) {
+    /// @notice Reverts if the transfer mode forbids `caller` moving shares of `from` to `to`, or a party is not allowed
+    function checkTransfer(
+        address from,
+        address to,
+        address caller
+    ) public view {
         Accessable.AccessableStorage storage $ = _getAccessableStorage();
-        return $.accessMode == AccessMode.Blacklist || $.transferRestricted;
+        TransferMode mode = $.transferMode;
+        // still transfer: the vault, to pay a claim, and the super operator
+        if (mode == TransferMode.Disabled && caller != address(this) && !RolesLib.isSuperOperator(from, caller)) {
+            revert TransfersDisabled();
+        }
+        if ($.accessMode == AccessMode.Blacklist || mode != TransferMode.Unrestricted) {
+            if (!isAllowed(from)) revert AddressNotAllowed(from);
+            if (!isAllowed(to)) revert AddressNotAllowed(to);
+            if (!isAllowed(caller)) revert AddressNotAllowed(caller);
+        }
+    }
+
+    /// @notice Returns true if the transfer mode is Disabled
+    function isTransferDisabled() internal view returns (bool) {
+        return _getAccessableStorage().transferMode == TransferMode.Disabled;
     }
 
     /// @notice Checks if an account is whitelisted or blacklisted

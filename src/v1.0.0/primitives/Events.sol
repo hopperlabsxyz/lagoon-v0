@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity 0.8.26;
 
-import {AccessMode, FeeType, State, SyncMode} from "./Enums.sol";
+import {AccessMode, FeeType, State, SyncMode, TransferMode} from "./Enums.sol";
 import {Rates} from "./Struct.sol";
 import {Guardrails} from "./Struct.sol";
 
@@ -259,9 +259,9 @@ event PreMint(address indexed sender, address indexed receiver, uint256 assets, 
 /// @param shares Amount of shares minted to owner
 event DepositSync(address indexed sender, address indexed owner, uint256 assets, uint256 shares);
 
-/// @notice Emitted when the transfer restriction is switched on or off.
-/// @param enabled The new state.
-event TransferRestrictionUpdated(bool enabled);
+/// @notice Emitted when the transfer mode is updated.
+/// @param newMode The new transfer mode.
+event TransferModeUpdated(TransferMode newMode);
 
 /// @notice Emitted when the access mode is updated.
 /// @param newMode The new access mode (Blacklist or Whitelist).

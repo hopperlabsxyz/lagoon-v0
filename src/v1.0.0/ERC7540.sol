@@ -19,7 +19,8 @@ import {
     InvalidController,
     ManualClaimRequired,
     OnlyOneRequestAllowed,
-    SyncOperationNotAllowed
+    SyncOperationNotAllowed,
+    TransfersDisabled
 } from "./primitives/Errors.sol";
 import {DepositSync, MaxCapUpdated, PreMint, SyncModeUpdated} from "./primitives/Events.sol";
 import {EpochData, SettleData} from "./primitives/Struct.sol";
@@ -234,10 +235,7 @@ abstract contract ERC7540 is IERC7540Redeem, IERC7540Deposit, ERC20PausableUpgra
         address to,
         uint256 value
     ) public virtual override(ERC20Upgradeable, IERC20) returns (bool) {
-        if (AccessableLib.isTransferChecked()) {
-            if (!isAllowed(to)) revert AddressNotAllowed(to);
-            if (!isAllowed(msg.sender)) revert AddressNotAllowed(msg.sender);
-        }
+        AccessableLib.checkTransfer(msg.sender, to, msg.sender);
         return ERC20Upgradeable.transfer(to, value);
     }
 
@@ -246,17 +244,9 @@ abstract contract ERC7540 is IERC7540Redeem, IERC7540Deposit, ERC20PausableUpgra
         address to,
         uint256 value
     ) public virtual override(ERC20Upgradeable, IERC20) returns (bool) {
-        // unless the caller is the super operator, every party must be allowed when transfers are checked
-        if (!ERC7540Lib._isSuperOperator(from, msg.sender) && AccessableLib.isTransferChecked()) {
-            if (!isAllowed(from)) revert AddressNotAllowed(from);
-            if (!isAllowed(to)) revert AddressNotAllowed(to);
-            if (!isAllowed(msg.sender)) revert AddressNotAllowed(msg.sender);
-        }
-
-        // If the caller is not the super operator, we spend the allowance
         if (!ERC7540Lib._isSuperOperator(from, msg.sender)) {
-            address spender = msg.sender;
-            _spendAllowance(from, spender, value);
+            AccessableLib.checkTransfer(from, to, msg.sender);
+            _spendAllowance(from, msg.sender, value);
         }
         _transfer(from, to, value);
 
@@ -468,6 +458,11 @@ abstract contract ERC7540 is IERC7540Redeem, IERC7540Deposit, ERC20PausableUpgra
         }
         ERC7540Storage storage $ = ERC7540Lib._getERC7540Storage();
         ERC7540Lib.registerSubAccount(controller);
+        // a cancel returns the shares to the controller's payee
+        if (
+            AccessableLib.isTransferDisabled() && ERC7540Lib._payee(controller) != ERC7540Lib._payee(owner)
+                && !RolesLib.isSuperOperator(controller, msg.sender)
+        ) revert TransfersDisabled();
         uint256 claimable = claimableRedeemRequest(0, controller);
         if (claimable > 0) {
             // only the controller's own request claims for it, so nobody else decides when or where it is paid

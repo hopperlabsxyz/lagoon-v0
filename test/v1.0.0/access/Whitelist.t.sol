@@ -8,7 +8,7 @@ import {BaseTest} from "../Base.sol";
 import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {SanctionsList} from "@src/v1.0.0/interfaces/SanctionsList.sol";
-import {AccessMode} from "@src/v1.0.0/primitives/Enums.sol";
+import {AccessMode, TransferMode} from "@src/v1.0.0/primitives/Enums.sol";
 
 contract TestWhitelist is BaseTest {
     address constant EXTERNAL_SANCTIONS_LIST = 0x40C57923924B5c5c5455c48D93317139ADDaC8fb;
@@ -408,10 +408,12 @@ contract TestWhitelist is BaseTest {
         assertEq(vault.balanceOf(user1.addr), 0);
     }
 
-    // ## Transfer restriction ## //
+    // ## Transfer mode ## //
 
-    /// @dev Whitelists user1-3, gives user1 shares and switches the transfer restriction on.
-    function withTransferRestriction() internal returns (uint256 shares) {
+    /// @dev Whitelists user1-3, gives user1 shares and sets the transfer mode.
+    function withTransferMode(
+        TransferMode mode
+    ) internal returns (uint256 shares) {
         withWhitelistSetUp();
         uint256 userBalance = assetBalance(user1.addr);
         whitelist(user1.addr);
@@ -422,23 +424,23 @@ contract TestWhitelist is BaseTest {
         deposit(userBalance, user1.addr);
         shares = vault.balanceOf(user1.addr);
         vm.prank(vault.owner());
-        vault.setTransferRestriction(true);
+        vault.setTransferMode(mode);
     }
 
-    function test_setTransferRestriction_onlyOwner() public {
+    function test_setTransferMode_onlyOwner() public {
         withWhitelistSetUp();
         vm.expectRevert(abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, user1.addr));
         vm.prank(user1.addr);
-        vault.setTransferRestriction(true);
+        vault.setTransferMode(TransferMode.Disabled);
 
         vm.expectEmit(true, true, true, true);
-        emit TransferRestrictionUpdated(true);
+        emit TransferModeUpdated(TransferMode.Disabled);
         vm.prank(vault.owner());
-        vault.setTransferRestriction(true);
+        vault.setTransferMode(TransferMode.Disabled);
     }
 
     function test_restrictedTransfer_RevertsWhen_ReceiverIsNotWhitelisted() public {
-        uint256 shares = withTransferRestriction();
+        uint256 shares = withTransferMode(TransferMode.AllowedOnly);
         unwhitelist(user2.addr);
 
         vm.prank(user1.addr);
@@ -447,7 +449,7 @@ contract TestWhitelist is BaseTest {
     }
 
     function test_restrictedTransfer_RevertsWhen_SenderIsNotWhitelisted() public {
-        uint256 shares = withTransferRestriction();
+        uint256 shares = withTransferMode(TransferMode.AllowedOnly);
         unwhitelist(user1.addr);
 
         vm.prank(user1.addr);
@@ -456,7 +458,7 @@ contract TestWhitelist is BaseTest {
     }
 
     function test_restrictedTransferFrom_RevertsWhen_AnyPartyIsNotWhitelisted() public {
-        uint256 shares = withTransferRestriction();
+        uint256 shares = withTransferMode(TransferMode.AllowedOnly);
         vm.prank(user1.addr);
         vault.approve(user2.addr, shares);
         address[3] memory parties = [user1.addr, user3.addr, user2.addr];
@@ -472,7 +474,7 @@ contract TestWhitelist is BaseTest {
     }
 
     function test_restrictedTransfer_SucceedsBetweenWhitelisted() public {
-        uint256 shares = withTransferRestriction();
+        uint256 shares = withTransferMode(TransferMode.AllowedOnly);
         vm.prank(user1.addr);
         vault.approve(user2.addr, shares / 2);
 
@@ -485,7 +487,7 @@ contract TestWhitelist is BaseTest {
     }
 
     function test_restrictedTransferFrom_SuperOperatorBypasses() public {
-        uint256 shares = withTransferRestriction();
+        uint256 shares = withTransferMode(TransferMode.AllowedOnly);
         unwhitelist(user3.addr);
 
         vm.prank(superOperator.addr);
@@ -493,18 +495,18 @@ contract TestWhitelist is BaseTest {
         assertEq(vault.balanceOf(user3.addr), shares);
     }
 
-    function test_transferRestriction_SwitchedOffAllowsNonWhitelisted() public {
-        uint256 shares = withTransferRestriction();
+    function test_transferMode_UnrestrictedAllowsNonWhitelisted() public {
+        uint256 shares = withTransferMode(TransferMode.AllowedOnly);
         unwhitelist(user2.addr);
         vm.prank(vault.owner());
-        vault.setTransferRestriction(false);
+        vault.setTransferMode(TransferMode.Unrestricted);
 
         vm.prank(user1.addr);
         assertTrue(vault.transfer(user2.addr, shares));
     }
 
     function test_restrictedTransfer_claimSucceedsWhenVaultIsNotWhitelisted() public {
-        withTransferRestriction();
+        withTransferMode(TransferMode.AllowedOnly);
         dealAndApprove(user2.addr);
         uint256 userBalance = assetBalance(user2.addr);
         requestDeposit(userBalance, user2.addr);
@@ -512,6 +514,85 @@ contract TestWhitelist is BaseTest {
 
         deposit(userBalance, user2.addr);
         assertGt(vault.balanceOf(user2.addr), 0);
+    }
+
+    function test_disabledTransfer_revertsForHolders() public {
+        uint256 shares = withTransferMode(TransferMode.Disabled);
+        vm.prank(user1.addr);
+        vault.approve(user2.addr, shares);
+
+        vm.prank(user1.addr);
+        vm.expectRevert(TransfersDisabled.selector);
+        vault.transfer(user2.addr, shares);
+
+        vm.prank(user2.addr);
+        vm.expectRevert(TransfersDisabled.selector);
+        vault.transferFrom(user1.addr, user3.addr, shares);
+    }
+
+    function test_disabledTransfer_superOperatorMovesShares() public {
+        uint256 shares = withTransferMode(TransferMode.Disabled);
+
+        vm.prank(superOperator.addr);
+        assertTrue(vault.transferFrom(user1.addr, superOperator.addr, shares));
+        vm.prank(superOperator.addr);
+        assertTrue(vault.transfer(user2.addr, shares / 2));
+        assertEq(vault.balanceOf(user2.addr), shares / 2);
+
+        unwhitelist(user2.addr);
+        vm.prank(superOperator.addr);
+        vm.expectRevert(abi.encodeWithSelector(AddressNotAllowed.selector, user2.addr));
+        vault.transfer(user2.addr, shares / 2);
+    }
+
+    function test_disabledTransfer_vaultFlowsStillWork() public {
+        uint256 shares = withTransferMode(TransferMode.Disabled);
+
+        requestRedeem(shares, user1.addr);
+        vm.prank(user1.addr);
+        vault.cancelRequestRedeem(user1.addr);
+        assertEq(vault.balanceOf(user1.addr), shares);
+        requestRedeem(shares / 2, user1.addr);
+
+        dealAndApprove(user2.addr);
+        uint256 assets = assetBalance(user2.addr);
+        requestDeposit(assets, user2.addr);
+        updateAndSettle(vault.totalAssets());
+        deposit(assets, user2.addr);
+        assertGt(vault.balanceOf(user2.addr), 0);
+        assertGt(redeem(shares / 2, user1.addr), 0);
+    }
+
+    function test_disabledTransfer_redeemRequestForAnotherControllerReverts() public {
+        uint256 shares = withTransferMode(TransferMode.Disabled);
+
+        // user2 could cancel the request and receive the shares
+        vm.prank(user1.addr);
+        vm.expectRevert(TransfersDisabled.selector);
+        vault.requestRedeem(shares, user2.addr, user1.addr);
+
+        vm.prank(superOperator.addr);
+        vault.requestRedeem(shares, user2.addr, user1.addr);
+        assertEq(vault.pendingRedeemRequest(0, user2.addr), shares);
+    }
+
+    function test_disabledTransfer_claimToAnotherReceiverReverts() public {
+        withTransferMode(TransferMode.Disabled);
+        dealAndApprove(user2.addr);
+        uint256 assets = assetBalance(user2.addr);
+        requestDeposit(assets, user2.addr);
+        updateAndSettle(vault.totalAssets());
+
+        vm.startPrank(user2.addr);
+        vm.expectRevert(TransfersDisabled.selector);
+        vault.deposit(assets, user3.addr, user2.addr);
+        vm.expectRevert(TransfersDisabled.selector);
+        vault.mint(1, user3.addr, user2.addr);
+        vm.stopPrank();
+
+        vm.prank(superOperator.addr);
+        vault.deposit(assets, user3.addr, user2.addr);
+        assertGt(vault.balanceOf(user3.addr), 0);
     }
 
     function test_claimSharesOnBehalf_DoesNotRevertWhenUserNotWhitelisted() public {
