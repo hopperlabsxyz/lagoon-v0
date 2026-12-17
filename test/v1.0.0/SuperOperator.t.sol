@@ -78,6 +78,16 @@ contract TestSuperOperator is BaseTest {
         vault.requestDeposit(100, controller, controller, controller);
     }
 
+    function test_superOperator_cannotMintWithZeroOwner() public {
+        uint256 supplyBefore = vault.totalSupply();
+
+        vm.prank(superOperator.addr);
+        vm.expectRevert(abi.encodeWithSelector(IERC20Errors.ERC20InvalidSender.selector, address(0)));
+        vault.requestRedeem(100 * 10 ** decimals, user2.addr, address(0));
+
+        assertEq(vault.totalSupply(), supplyBefore);
+    }
+
     function test_superOperator_forProtocolFeeReceiver() public {
         // Sanity check: protocolFeeReceiver is correctly wired from setup
         assertEq(protocolFeeReceiver, vault.protocolFeeReceiver());
