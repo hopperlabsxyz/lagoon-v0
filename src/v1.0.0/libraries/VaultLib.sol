@@ -16,7 +16,14 @@ import {
     SyncOperationNotAllowed,
     TotalAssetsExpired
 } from "../primitives/Errors.sol";
-import {DepositSync, HaircutTaken, Referral, StateUpdated, WithdrawSync} from "../primitives/Events.sol";
+import {
+    DepositSync,
+    HaircutTaken,
+    Referral,
+    StateUpdated,
+    SyncRedeemTotalAssets,
+    WithdrawSync
+} from "../primitives/Events.sol";
 import {VaultStorage} from "../primitives/VaultStorage.sol";
 import {AccessableLib} from "./AccessableLib.sol";
 import {ERC7540Lib} from "./ERC7540Lib.sol";
@@ -221,6 +228,7 @@ library VaultLib {
         // burn all the shares and remove the assets from the total assets
         ERC7540(address(this)).void(msg.sender, shares);
         $.totalAssets -= assetsWithoutHaircut;
+        emit SyncRedeemTotalAssets(assetsWithoutHaircut);
 
         // take exit fees
         FeeLib.takeFees(exitFeeShares, FeeType.Exit, exitRate, 0);

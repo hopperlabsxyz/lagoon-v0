@@ -145,6 +145,10 @@ event FeeTaken(
 /// @param rate The haircut rate applied.
 event HaircutTaken(address indexed owner, uint256 shares, uint16 rate);
 
+/// @notice Emitted by a sync redeem with the assets it removes from total assets.
+/// @param assetsWithoutHaircut The assets removed, before the haircut.
+event SyncRedeemTotalAssets(uint256 assetsWithoutHaircut);
+
 // ********************* ERC7540 ********************* //
 /// @notice Emitted when the totalAssets variable is updated.
 /// @param totalAssets The new total assets value.
@@ -153,6 +157,11 @@ event TotalAssetsUpdated(uint256 totalAssets);
 /// @notice Emitted when the newTotalAssets variable is updated.
 /// @param totalAssets The new newTotalAssets value.
 event NewTotalAssetsUpdated(uint256 totalAssets);
+
+/// @notice Emitted when a valuation proposal freezes the pending requests.
+/// @param depositEpochId The deposit epoch after the freeze.
+/// @param redeemEpochId The redeem epoch after the freeze.
+event RequestsFrozen(uint40 depositEpochId, uint40 redeemEpochId);
 
 /// @notice Emitted when a valuation is proposed as total assets measured at a reference.
 /// @param referenceTotalAssets The vault's total assets when the valuation was measured.

@@ -43,6 +43,7 @@ import {
     RedeemRequestCanceled,
     RedeemRequestPicked,
     Referral,
+    RequestsFrozen,
     SettleDeposit,
     SettleRedeem,
     StandbyAssetsPicked,
@@ -317,6 +318,7 @@ library ERC7540Lib {
             $.redeemEpochId += 2;
             $.settles[$.redeemSettleId].pendingShares = regularPendingShares;
         }
+        emit RequestsFrozen($.depositEpochId, $.redeemEpochId);
     }
 
     /// @notice Updates the lifespan duration for total assets validity
