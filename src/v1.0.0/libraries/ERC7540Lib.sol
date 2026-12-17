@@ -688,7 +688,7 @@ library ERC7540Lib {
     }
 
     /// @notice Cancels a pending deposit request and returns assets to the controller, or to its owner
-    /// @dev Can only be called in the same epoch as the request. Unusable when paused.
+    /// @dev A request frozen by a valuation proposal is cancelable again once none is pending. Unusable when paused.
     /// @param controller The controller whose deposit request should be canceled
     function cancelRequestDeposit(
         address controller
@@ -701,19 +701,18 @@ library ERC7540Lib {
 
         uint40 requestId = $.lastDepositRequestId[controller];
         uint256 requestedAmount = $.epochs[requestId].depositRequest[controller];
-        // classic request: cancelable until the next valuation proposal freezes it
-        if (requestId != STANDBY_DEPOSIT_ID) {
-            if (requestId != $.depositEpochId) revert RequestNotCancelable(requestId);
-        }
-        // standby request settled by close
-        else if (_isDepositClaimable(requestId)) {
-            revert RequestNotCancelable(requestId);
-        }
-        // frozen standby request: only the super operator can cancel it
-        else if (_isStandbyDepositFrozen(controller) && !_isSuperOperator(controller, msg.sender)) {
-            revert RequestNotCancelable(requestId);
-        } else {
+        if (_isDepositClaimable(requestId)) revert RequestNotCancelable(requestId);
+
+        bool proposalPending = $.newTotalAssets != type(uint256).max || $.isTotalAssetsProposedWithReference;
+        if (requestId == STANDBY_DEPOSIT_ID) {
+            if (proposalPending && _isStandbyDepositFrozen(controller) && !_isSuperOperator(controller, msg.sender)) {
+                revert RequestNotCancelable(requestId);
+            }
             $.standbyAssets -= requestedAmount;
+        } else if (requestId != $.depositEpochId) {
+            if (proposalPending && !_isSuperOperator(controller, msg.sender)) revert RequestNotCancelable(requestId);
+            // frozen classic request: the batch waiting to be settled must not keep assets that left the silo
+            $.settles[$.depositSettleId].pendingAssets -= requestedAmount;
         }
 
         address receiver = _allowedPayee(controller);
@@ -735,7 +734,14 @@ library ERC7540Lib {
         uint256 requestedAmount = $.epochs[requestId].redeemRequest[controller];
         // classic request: cancelable until the next valuation proposal freezes it
         if (requestId != STANDBY_REDEEM_ID) {
-            if (requestId != $.redeemEpochId) revert RequestNotCancelable(requestId);
+            if (requestId != $.redeemEpochId) {
+                // frozen classic request: only the super operator can cancel it, until it is settled
+                if (_isRedeemClaimable(requestId) || !_isSuperOperator(controller, msg.sender)) {
+                    revert RequestNotCancelable(requestId);
+                }
+                // the batch waiting to be settled must not keep shares that left the silo
+                $.settles[$.redeemSettleId].pendingShares -= requestedAmount;
+            }
         }
         // standby request settled by close
         else if (_isRedeemClaimable(requestId)) {

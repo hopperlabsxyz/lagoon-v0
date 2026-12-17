@@ -773,16 +773,40 @@ contract TestCherryPickDeposit is BaseTest {
         settleWith(SettleMode.Deposit, onePick(user1.addr, amount / 4));
 
         vm.prank(user1.addr);
-        vm.expectRevert(abi.encodeWithSelector(RequestNotCancelable.selector, STANDBY_REDEEM_ID));
         vault.cancelRequestDeposit();
-
-        vm.prank(superOperator.addr);
-        vault.cancelRequestDeposit(user1.addr);
         assertEq(assetBalance(user1.addr), assetsBefore - amount / 4);
         assertEq(vault.standbyAssets(), 0);
         assertEq(siloAssets(), 0);
         // the next proposal does not underflow on an empty pool
         propose();
+    }
+
+    function test_cancel_unpickedAfterSettlement() public {
+        uint256 assetsBefore = assetBalance(user1.addr);
+        standbyRequest(user1.addr, amount);
+        standbyRequest(user2.addr, amount);
+        propose();
+        settleWith(SettleMode.Deposit, onePick(user2.addr, amount));
+
+        vm.prank(user1.addr);
+        vault.cancelRequestDeposit();
+        assertEq(assetBalance(user1.addr), assetsBefore);
+        assertEq(vault.standbyAssets(), 0);
+
+        // the controller is no longer locked out of deposit requests, even with the mode off
+        setMode(false);
+        requestDeposit(amount, user1.addr);
+    }
+
+    function test_cancel_unpickedFrozenAgainByNextProposal() public {
+        standbyRequest(user1.addr, amount);
+        propose();
+        settleWith(SettleMode.Deposit, new DepositPick[](0));
+        propose();
+
+        vm.prank(user1.addr);
+        vm.expectRevert(abi.encodeWithSelector(RequestNotCancelable.selector, STANDBY_REDEEM_ID));
+        vault.cancelRequestDeposit();
     }
 
     function test_cancel_revertsOnceSettledByClose() public {

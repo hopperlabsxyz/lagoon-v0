@@ -55,6 +55,37 @@ contract TestCancelRequestRedeem is BaseTest {
         vault.cancelRequestRedeem(user1.addr);
     }
 
+    function test_cancelRequestRedeem_superOperatorCancelsFrozenRequest() public {
+        uint256 sharesBefore = balance(user1.addr);
+        uint256 requestId = vault.lastRedeemRequestId(user1.addr);
+        updateNewTotalAssets(vault.totalAssets());
+
+        vm.prank(superOperator.addr);
+        vm.expectEmit(address(vault));
+        emit RedeemRequestCanceled(requestId, user1.addr, shares);
+        vault.cancelRequestRedeem(user1.addr);
+
+        assertEq(balance(user1.addr), sharesBefore + shares);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        assertEq(vault.pendingRedeem(uint40(vault.redeemSettleId())), 0);
+
+        // the pending proposal settles without the canceled request
+        uint256 supplyBefore = vault.totalSupply();
+        vm.warp(block.timestamp + 1 days);
+        settle();
+        assertEq(vault.totalSupply(), supplyBefore);
+        assertEq(vault.claimableRedeemRequest(0, user1.addr), 0);
+    }
+
+    function test_cancelRequestRedeem_superOperatorCannotCancelSettledRequest() public {
+        uint256 requestId = vault.lastRedeemRequestId(user1.addr);
+        updateAndSettle(vault.totalAssets());
+
+        vm.prank(superOperator.addr);
+        vm.expectRevert(abi.encodeWithSelector(RequestNotCancelable.selector, requestId));
+        vault.cancelRequestRedeem(user1.addr);
+    }
+
     function test_cancelRequestRedeem_asSuperOperator() public {
         uint256 sharesBefore = balance(user1.addr);
 
