@@ -22,7 +22,7 @@ interface IRegistry {
 /// Simulates the v0.5.2 deployment and a client upgrading a live mainnet vault to it.
 contract UpgradeToV052Fork is Test {
     address constant DEPLOYER = 0xcBCC2EbDC6Cb5ED8b6449b961d43F69E0AF3319e;
-    address constant EXPECTED_IMPL = 0x8fa0e10Ab7603402874Da14C5434979EE6eeC08A; // DEPLOYER nonce 37
+    address constant EXPECTED_IMPL = 0x8a051dD8f97b1725dC60f0F69Cacc1D3e12ff92c; // DEPLOYER nonce 38
     IRegistry constant REGISTRY = IRegistry(0x6dA4D1859bA1d02D095D2246142CdAd52233e27C);
     Vault constant VAULT = Vault(0x01f461a0bBb218Bc1943aa027c5bBC424391E541); // live v0.5.0 vault
     bytes32 constant ADMIN_SLOT = 0xb53127684a568b3173ae13b9f8a6016e243e63b6e8ee1178d6a717850b5d6103;
@@ -32,10 +32,13 @@ contract UpgradeToV052Fork is Test {
         // Live mainnet contracts use Cancun opcodes; the repo builds for Shanghai.
         IVmEvm(address(vm)).setEvmVersion("cancun");
 
-        // 1. Lagoon deploys the implementation.
-        vm.prank(DEPLOYER);
-        address impl = address(new Vault(true));
-        assertEq(impl, EXPECTED_IMPL);
+        // 1. Lagoon deploys the implementation, or it is already live and must match this source.
+        address impl = EXPECTED_IMPL;
+        if (impl.code.length == 0) {
+            vm.prank(DEPLOYER);
+            assertEq(address(new Vault(true)), impl);
+        }
+        assertEq(keccak256(impl.code), keccak256(type(Vault).runtimeCode));
         assertEq(Vault(impl).version(), "v0.5.2");
 
         // 2. Lagoon whitelists it in the protocol registry.
