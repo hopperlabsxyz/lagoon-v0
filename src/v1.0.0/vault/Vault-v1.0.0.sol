@@ -456,59 +456,73 @@ contract LagoonVault is ERC7540, Accessable, FeeManager, GuardrailsManager {
         ERC7540Lib.settle(_newTotalAssets, mode, depositPicks, redeemPicks);
     }
 
-    /// @notice Proposes a new valuation as a price per share before fees, instead of a total assets value.
+    /// @notice Proposes a new valuation measured at a reference, instead of a total assets value for now.
     /// @notice It can only be called by the valuation manager.
     /// @dev The valuation does not need to be expired: sync operations stay open until the settlement.
-    /// @param pricePerShare The proposed price, in asset units per whole share.
-    function proposePricePerShare(
-        uint256 pricePerShare
+    /// @param referenceTotalAssets The vault's total assets when the valuation was measured.
+    /// @param _newTotalAssets The valuation measured at that moment, before fees.
+    /// @param referenceTimestamp The timestamp of the block the valuation was measured at.
+    function proposeTotalAssetsWithReference(
+        uint256 referenceTotalAssets,
+        uint256 _newTotalAssets,
+        uint256 referenceTimestamp
     ) public onlyValuationManager {
         if (VaultLib._getVaultStorage().state == State.Closed) {
             revert Closed();
         }
 
-        uint256 currentPps = convertToAssets(10 ** decimals());
         uint256 lastFeeTime = FeeLib._getFeeManagerStorage().lastFeeTime;
-        // same guardrails check as updateNewTotalAssets
-        if (lastFeeTime != 0 && !isCompliant(currentPps, pricePerShare, block.timestamp - lastFeeTime)) {
+        uint256 _totalAssets = totalAssets();
+        if (
+            lastFeeTime != 0
+                && !isCompliant(
+                    _totalAssets + 1,
+                    ERC7540Lib._appliedTotalAssets(_totalAssets, referenceTotalAssets, _newTotalAssets) + 1,
+                    block.timestamp - lastFeeTime
+                )
+        ) {
             revert GuardrailsViolation();
         }
 
-        ERC7540Lib.proposePricePerShare(pricePerShare);
+        ERC7540Lib.proposeTotalAssetsWithReference(referenceTotalAssets, _newTotalAssets, referenceTimestamp);
     }
 
-    /// @notice Same as `proposePricePerShare`, without the guardrails check.
+    /// @notice Same as `proposeTotalAssetsWithReference`, without the guardrails check.
     /// @notice It can only be called by the security council.
-    /// @param pricePerShare The proposed price, in asset units per whole share.
-    function securityCouncilProposePricePerShare(
-        uint256 pricePerShare
+    /// @param referenceTotalAssets The vault's total assets when the valuation was measured.
+    /// @param _newTotalAssets The valuation measured at that moment, before fees.
+    /// @param referenceTimestamp The timestamp of the block the valuation was measured at.
+    function securityCouncilProposeTotalAssetsWithReference(
+        uint256 referenceTotalAssets,
+        uint256 _newTotalAssets,
+        uint256 referenceTimestamp
     ) public onlySecurityCouncil {
         if (VaultLib._getVaultStorage().state == State.Closed) {
             revert Closed();
         }
 
-        ERC7540Lib.proposePricePerShare(pricePerShare);
+        ERC7540Lib.proposeTotalAssetsWithReference(referenceTotalAssets, _newTotalAssets, referenceTimestamp);
     }
 
-    /// @notice Returns the pending price per share, or type(uint256).max if none is pending.
-    /// @return The pending price per share.
-    function proposedPricePerShare() external view returns (uint256) {
-        ERC7540.ERC7540Storage storage $ = ERC7540Lib._getERC7540Storage();
-        return $.pricePerShareProposed ? $.proposedPricePerShare : type(uint256).max;
-    }
-
-    /// @notice Same as `settle`, for a valuation proposed as a price per share.
-    /// @param pricePerShare The proposed price per share.
+    /// @notice Same as `settle`, for a valuation proposed against a reference.
+    /// @param referenceTotalAssets The proposed reference.
+    /// @param _newTotalAssets The proposed valuation.
     /// @param mode The requests to settle.
     /// @param depositPicks Standby deposit requests to settle, in strictly ascending controller order.
     /// @param redeemPicks Standby redeem requests to settle, in strictly ascending controller order.
-    function settleAtPricePerShare(
-        uint256 pricePerShare,
+    function settleWithReference(
+        uint256 referenceTotalAssets,
+        uint256 _newTotalAssets,
         SettleMode mode,
         DepositPick[] calldata depositPicks,
         RedeemPick[] calldata redeemPicks
     ) external onlySafe onlyOpen {
-        ERC7540Lib.settle(ERC7540Lib.priceToNewTotalAssets(pricePerShare), mode, depositPicks, redeemPicks);
+        ERC7540Lib.settle(
+            ERC7540Lib.proposalWithReferenceToNewTotalAssets(referenceTotalAssets, _newTotalAssets),
+            mode,
+            depositPicks,
+            redeemPicks
+        );
     }
 
     /// @notice Switches the redeem cherry-pick mode. Switching it on requires an open vault.
@@ -627,12 +641,14 @@ contract LagoonVault is ERC7540, Accessable, FeeManager, GuardrailsManager {
         VaultLib.close(_newTotalAssets);
     }
 
-    /// @notice Same as `close`, for a final valuation proposed as a price per share.
-    /// @param pricePerShare The proposed final price per share.
-    function closeAtPricePerShare(
-        uint256 pricePerShare
+    /// @notice Same as `close`, for a final valuation proposed against a reference.
+    /// @param referenceTotalAssets The proposed reference.
+    /// @param _newTotalAssets The proposed final valuation.
+    function closeWithReference(
+        uint256 referenceTotalAssets,
+        uint256 _newTotalAssets
     ) external onlySafe onlyClosing {
-        VaultLib.close(ERC7540Lib.priceToNewTotalAssets(pricePerShare));
+        VaultLib.close(ERC7540Lib.proposalWithReferenceToNewTotalAssets(referenceTotalAssets, _newTotalAssets));
     }
 
     /////////////////////////////////

@@ -154,9 +154,10 @@ event TotalAssetsUpdated(uint256 totalAssets);
 /// @param totalAssets The new newTotalAssets value.
 event NewTotalAssetsUpdated(uint256 totalAssets);
 
-/// @notice Emitted when a valuation is proposed as a price per share.
-/// @param pricePerShare The proposed price per share, before fees.
-event PricePerShareProposed(uint256 pricePerShare);
+/// @notice Emitted when a valuation is proposed as total assets measured at a reference.
+/// @param referenceTotalAssets The vault's total assets when the valuation was measured.
+/// @param newTotalAssets The valuation measured at that moment, before fees.
+event TotalAssetsProposedWithReference(uint256 referenceTotalAssets, uint256 newTotalAssets);
 
 /// @notice Emitted when a deposit request is canceled.
 /// @param requestId The ID of the canceled request.

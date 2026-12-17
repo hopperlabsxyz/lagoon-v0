@@ -89,7 +89,7 @@ library VaultLib {
 
     /// @notice Turns off both cherry-pick modes, proposes the pending valuation again and moves the vault to Closing.
     /// @dev Proposing again freezes the requests made since the last proposal, so `close` settles them. At most one
-    /// of the total assets value and the price per share is pending.
+    /// of the total assets value and the referenced proposal is pending.
     function initiateClosing() public {
         ERC7540.ERC7540Storage storage $ = ERC7540Lib._getERC7540Storage();
         if ($.redeemCherryPick) ERC7540Lib.setRedeemCherryPickMode(false);
@@ -97,8 +97,10 @@ library VaultLib {
         if ($.newTotalAssets != type(uint256).max) {
             ERC7540Lib.updateNewTotalAssets($.newTotalAssets);
         }
-        if ($.pricePerShareProposed) {
-            ERC7540Lib.proposePricePerShare($.proposedPricePerShare);
+        if ($.isTotalAssetsProposedWithReference) {
+            ERC7540Lib.proposeTotalAssetsWithReference(
+                $.referenceTotalAssets, $.proposedTotalAssetsWithReference, block.timestamp
+            );
         }
         _getVaultStorage().state = State.Closing;
         emit StateUpdated(State.Closing);

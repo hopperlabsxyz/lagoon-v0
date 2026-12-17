@@ -15,6 +15,8 @@ import {
     CantDepositNativeToken,
     ERC7540InvalidOperator,
     InsufficientSafeAssets,
+    InvalidReferenceTimestamp,
+    LossExceedsTotalAssets,
     ManualClaimRequired,
     MaxCapReached,
     NewTotalAssetsMissing,
@@ -24,11 +26,11 @@ import {
     PickNotFrozen,
     PicksNotAllowed,
     PicksNotSorted,
-    PricePerShareMissing,
     RequestIdNotClaimable,
     RequestNotCancelable,
+    TotalAssetsProposalWithReferenceMissing,
     WrongNewTotalAssets,
-    WrongPricePerShare,
+    WrongTotalAssetsProposalWithReference,
     ZeroPick
 } from "../primitives/Errors.sol";
 import {
@@ -37,7 +39,6 @@ import {
     DepositRequestCanceled,
     DepositRequestPicked,
     NewTotalAssetsUpdated,
-    PricePerShareProposed,
     RedeemCherryPickModeUpdated,
     RedeemRequestCanceled,
     RedeemRequestPicked,
@@ -52,6 +53,7 @@ import {
     SyncModeUpdated,
     TotalAssetsExpirationUpdated,
     TotalAssetsLifespanUpdated,
+    TotalAssetsProposedWithReference,
     TotalAssetsUpdated
 } from "../primitives/Events.sol";
 import {DepositPick, RedeemPick, SettleData} from "../primitives/Struct.sol";
@@ -63,7 +65,6 @@ import {IERC20, SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeE
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
-import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 interface Vault {
     function safe() external view returns (address);
@@ -224,47 +225,66 @@ library ERC7540Lib {
         ERC7540.ERC7540Storage storage $ = _getERC7540Storage();
 
         // the latest proposal wins
-        $.pricePerShareProposed = false;
+        $.isTotalAssetsProposedWithReference = false;
         $.newTotalAssets = _newTotalAssets;
 
         emit NewTotalAssetsUpdated(_newTotalAssets);
     }
 
-    /// @notice Proposes a new valuation as a price per share before fees.
-    /// @param pricePerShare The proposed price, in asset units per whole share.
-    function proposePricePerShare(
-        uint256 pricePerShare
+    /// @notice Proposes a new valuation as total assets measured when the vault held `referenceTotalAssets`.
+    /// @dev Sync operations stay open until the settlement.
+    function proposeTotalAssetsWithReference(
+        uint256 referenceTotalAssets,
+        uint256 _newTotalAssets,
+        uint256 referenceTimestamp
     ) public {
+        // a settlement since the reference makes it stale; one in the same second cannot be told apart
+        if (referenceTimestamp <= FeeLib._getFeeManagerStorage().lastFeeTime || referenceTimestamp > block.timestamp) {
+            revert InvalidReferenceTimestamp();
+        }
         _freezePendingRequests();
         ERC7540.ERC7540Storage storage $ = _getERC7540Storage();
 
         // the latest proposal wins
         if ($.newTotalAssets != type(uint256).max) $.newTotalAssets = type(uint256).max;
-        $.proposedPricePerShare = SafeCast.toUint248(pricePerShare);
-        $.pricePerShareProposed = true;
+        $.referenceTotalAssets = referenceTotalAssets;
+        $.proposedTotalAssetsWithReference = _newTotalAssets;
+        $.isTotalAssetsProposedWithReference = true;
 
-        emit PricePerShareProposed(pricePerShare);
+        emit TotalAssetsProposedWithReference(referenceTotalAssets, _newTotalAssets);
     }
 
-    /// @notice Turns the pending price per share into a pending total assets value, with the current share supply.
+    /// @notice Turns the pending referenced proposal into a pending total assets value.
     /// @dev The caller then settles the returned value with `settle` or `VaultLib.close`, in the same call.
-    /// @param pricePerShare The expected price per share (must match the proposed one).
-    /// @return newTotalAssets The total assets at which one share is worth the proposed price.
-    function priceToNewTotalAssets(
-        uint256 pricePerShare
-    ) public returns (uint256 newTotalAssets) {
+    /// @return applied The current total assets plus the proposed change.
+    function proposalWithReferenceToNewTotalAssets(
+        uint256 referenceTotalAssets,
+        uint256 _newTotalAssets
+    ) public returns (uint256 applied) {
         ERC7540.ERC7540Storage storage $ = _getERC7540Storage();
-        if (!$.pricePerShareProposed) revert PricePerShareMissing();
-        if (pricePerShare != $.proposedPricePerShare) revert WrongPricePerShare();
+        if (!$.isTotalAssetsProposedWithReference) revert TotalAssetsProposalWithReferenceMissing();
+        if (referenceTotalAssets != $.referenceTotalAssets || _newTotalAssets != $.proposedTotalAssetsWithReference) {
+            revert WrongTotalAssetsProposalWithReference();
+        }
 
-        // the inverse of convertToAssets, rounded down so the applied price never exceeds the proposed one
-        uint256 supply = IERC20(address(this)).totalSupply() + 10 ** $.decimalsOffset;
-        newTotalAssets = pricePerShare.mulDiv(supply, 10 ** $.decimals);
-        // convertToAssets adds one virtual asset
-        if (newTotalAssets != 0) newTotalAssets -= 1;
+        applied = _appliedTotalAssets($.totalAssets, referenceTotalAssets, _newTotalAssets);
+        $.isTotalAssetsProposedWithReference = false;
+        $.newTotalAssets = applied;
 
-        $.pricePerShareProposed = false;
-        $.newTotalAssets = newTotalAssets;
+        emit NewTotalAssetsUpdated(applied);
+    }
+
+    /// @dev `_totalAssets` plus the change measured since the reference. `_totalAssets` is the current value, which
+    /// already holds what was deposited and redeemed in sync since.
+    function _appliedTotalAssets(
+        uint256 _totalAssets,
+        uint256 referenceTotalAssets,
+        uint256 _newTotalAssets
+    ) internal pure returns (uint256 applied) {
+        // add before subtracting: on a loss the change (new - reference) is negative, which a uint cannot hold
+        applied = _totalAssets + _newTotalAssets;
+        if (applied < referenceTotalAssets) revert LossExceedsTotalAssets();
+        applied -= referenceTotalAssets;
     }
 
     /// @dev Freezes the pending deposit and redeem requests into their epochs. Runs at every valuation proposal.

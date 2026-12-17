@@ -89,11 +89,17 @@ error NewTotalAssetsMissing();
 /// @notice Indicates that the new total assets value is not the one expected.
 error WrongNewTotalAssets();
 
-/// @notice Indicates that no price per share proposal is pending.
-error PricePerShareMissing();
+/// @notice Indicates that no referenced total assets proposal is pending.
+error TotalAssetsProposalWithReferenceMissing();
 
-/// @notice Indicates that the price per share passed differs from the proposed one.
-error WrongPricePerShare();
+/// @notice Indicates that the values passed differ from the pending referenced proposal.
+error WrongTotalAssetsProposalWithReference();
+
+/// @notice Indicates that the reference of a proposal is older than the last settlement, or in the future.
+error InvalidReferenceTimestamp();
+
+/// @notice Indicates that the proposed loss exceeds the total assets left in the vault.
+error LossExceedsTotalAssets();
 
 /// @notice Indicates that the total assets value is expired.
 error TotalAssetsExpired();

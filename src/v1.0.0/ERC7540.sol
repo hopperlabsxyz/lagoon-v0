@@ -58,9 +58,10 @@ abstract contract ERC7540 is IERC7540Redeem, IERC7540Deposit, ERC20PausableUpgra
     /// @param isOperator A mapping of operators for each user.
     /// @param pendingSilo The pending silo.
     /// @param wrappedNativeToken The wrapped native token. WETH9 for ethereum.
-    /// @param proposedPricePerShare The pending price per share.
-    /// @param pricePerShareProposed Whether a price per share is pending. A flag, because 0 is a valid price.
+    /// @param isTotalAssetsProposedWithReference Whether a referenced proposal is pending; 0 is a valid valuation.
     /// @param minDeposit The smallest sync deposit, and the smallest pending deposit request, in asset units.
+    /// @param referenceTotalAssets The vault's total assets when the pending proposal was measured.
+    /// @param proposedTotalAssetsWithReference The valuation of the pending proposal.
     struct ERC7540Storage {
         uint256 totalAssets;
         uint256 newTotalAssets;
@@ -88,20 +89,23 @@ abstract contract ERC7540 is IERC7540Redeem, IERC7540Deposit, ERC20PausableUpgra
         // When true, the vault permanently forbids synchronous deposits by keeping totalAssets invalid.
         bool isAsyncOnly;
         // New variables introduced with v1.0.0
+        // the three flags share the slot of syncMode and isAsyncOnly
+        // true while a referenced proposal is pending, instead of newTotalAssets
+        bool isTotalAssetsProposedWithReference;
+        bool depositCherryPick;
         bool redeemCherryPick;
+        uint256 minDeposit;
+        uint256 standbyAssets;
         uint256 standbyShares;
+        // depositEpochId when the controller's current standby deposit request was opened
+        mapping(address controller => uint40 epochId) standbyDepositEpochId;
         // redeemEpochId when the controller's current standby redeem request was opened
         mapping(address controller => uint40 epochId) standbyRedeemEpochId;
         // owner of each address prefix, recorded the first time it makes a request for one of its sub-accounts
         mapping(uint160 prefix => address owner) prefixOwner;
-        // a valuation proposed as a price per share, instead of newTotalAssets
-        uint248 proposedPricePerShare;
-        bool pricePerShareProposed;
-        uint256 minDeposit;
-        bool depositCherryPick;
-        uint256 standbyAssets;
-        // depositEpochId when the controller's current standby deposit request was opened
-        mapping(address controller => uint40 epochId) standbyDepositEpochId;
+        // the referenced proposal, read while isTotalAssetsProposedWithReference is true
+        uint256 referenceTotalAssets;
+        uint256 proposedTotalAssetsWithReference;
     }
 
     /// @notice Initializes the ERC7540 contract.
